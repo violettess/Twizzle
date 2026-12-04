@@ -10,6 +10,42 @@ const GRADIO_MODE_LABELS = {
   accurate: "Accurate (Fused X3D + R(2+1)D, lebih akurat, lebih lambat)",
 };
 
+const DISPLAY_NAME_MAP = {
+  Toeloop: "Toe Loop",
+  Salchow: "Salchow",
+  Flip: "Flip",
+  Loop: "Loop",
+  Lutz: "Lutz",
+  Axel: "Axel",
+  CamelSpin: "Camel Spin",
+  SitSpin: "Sit Spin",
+  UprightSpin: "Upright Spin",
+  NoBasic: "Non-Basic Spin",
+  Sequence: "Step Sequence",
+};
+
+function formatElementDisplayName(rawName) {
+  return DISPLAY_NAME_MAP[rawName] || rawName;
+}
+
+const ELEMENT_GROUPS = [
+  {
+    key: "Toe Jump",
+    title: "Toe Jumps",
+    definition: "Takeoff is assisted by tapping the pointed front tip (toe pick) of the blade into the ice.",
+  },
+  {
+    key: "Edge Jump",
+    title: "Edge Jumps",
+    definition: "Takeoff launches smoothly from a curved edge of the blade without tapping the toe pick.",
+  },
+  {
+    key: "Spin & Sequence",
+    title: "Spins & Footwork",
+    definition: "Centered one-foot rotations and gliding step sequences across the rink.",
+  },
+];
+
 document.addEventListener("DOMContentLoaded", () => {
   // =========================================================================
   // REUSABLE COMPONENT: SectionEyebrow (props: number, text)
@@ -54,12 +90,122 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 
   // =========================================================================
-  // 0. HERO CHOREOGRAPHY (UNTOUCHED)
+  // SEGMENTED CONTROL: one sliding indicator per track
+  // =========================================================================
+  const reduceMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+
+  function moveSegIndicator(track, btn) {
+    if (!track || !btn) return;
+    const indicator = track.querySelector(".seg-indicator");
+    if (!indicator) return;
+    indicator.style.width = `${btn.offsetWidth}px`;
+    indicator.style.transform = `translateX(${btn.offsetLeft}px)`;
+    indicator.classList.add("is-ready");
+  }
+
+  // Used on first paint and on resize, so the pill jumps instead of sliding
+  function placeSegIndicatorInstantly(track, btn) {
+    if (!track) return;
+    track.classList.add("seg-no-anim");
+    moveSegIndicator(track, btn);
+    void track.offsetWidth;
+    requestAnimationFrame(() => track.classList.remove("seg-no-anim"));
+  }
+
+  // =========================================================================
+  // SECTION NAV (header segmented control / mobile bottom tab bar)
+  // =========================================================================
+  const sectionNavTrack = document.getElementById("sectionNavTrack");
+  const sectionNavButtons = sectionNavTrack
+    ? Array.from(sectionNavTrack.querySelectorAll(".seg-btn[data-section]"))
+    : [];
+  const navSections = sectionNavButtons
+    .map((btn) => document.getElementById(btn.dataset.section))
+    .filter(Boolean);
+  let activeSectionId = null;
+  let navLockUntil = 0;
+
+  function keepNavButtonInView(btn) {
+    if (!sectionNavTrack || sectionNavTrack.scrollWidth <= sectionNavTrack.clientWidth) return;
+    const target = btn.offsetLeft - (sectionNavTrack.clientWidth - btn.offsetWidth) / 2;
+    sectionNavTrack.scrollTo({ left: target, behavior: reduceMotionQuery.matches ? "instant" : "smooth" });
+  }
+
+  function setActiveSection(id, { instant = false } = {}) {
+    const btn = sectionNavButtons.find((b) => b.dataset.section === id);
+    if (!btn) return;
+    activeSectionId = id;
+    sectionNavButtons.forEach((b) => {
+      if (b === btn) b.setAttribute("aria-current", "true");
+      else b.removeAttribute("aria-current");
+    });
+    if (instant) placeSegIndicatorInstantly(sectionNavTrack, btn);
+    else moveSegIndicator(sectionNavTrack, btn);
+    keepNavButtonInView(btn);
+  }
+
+  function scrollToSection(id) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    const header = document.querySelector(".navbar");
+    const headerH = header ? header.offsetHeight : 0;
+    const top = id === "home" ? 0 : el.getBoundingClientRect().top + window.scrollY - headerH;
+    window.scrollTo({ top, behavior: reduceMotionQuery.matches ? "instant" : "smooth" });
+  }
+
+  sectionNavButtons.forEach((btn) => {
+    btn.addEventListener("click", (e) => {
+      e.preventDefault();
+      const id = btn.dataset.section;
+      // Ignore observer updates while the smooth scroll passes other sections
+      navLockUntil = Date.now() + 1200;
+      setActiveSection(id);
+      scrollToSection(id);
+      history.replaceState(null, "", `#${id}`);
+    });
+  });
+
+  window.addEventListener("scrollend", () => {
+    navLockUntil = 0;
+  });
+
+  if ("IntersectionObserver" in window && navSections.length > 0) {
+    // A thin band across the middle of the viewport decides which section is "current"
+    const navObserver = new IntersectionObserver(
+      (entries) => {
+        if (Date.now() < navLockUntil) return;
+        entries.forEach((entry) => {
+          if (entry.isIntersecting && entry.target.id !== activeSectionId) {
+            setActiveSection(entry.target.id);
+          }
+        });
+      },
+      { rootMargin: "-45% 0px -54% 0px", threshold: 0 }
+    );
+    navSections.forEach((sec) => navObserver.observe(sec));
+  }
+
+  const initialHash = window.location.hash.replace("#", "");
+  setActiveSection(navSections.some((s) => s.id === initialHash) ? initialHash : "home", { instant: true });
+
+  window.addEventListener("resize", () => {
+    const btn = sectionNavButtons.find((b) => b.dataset.section === activeSectionId);
+    placeSegIndicatorInstantly(sectionNavTrack, btn);
+  });
+
+  // Label widths change once the web fonts load: re-measure the pills
+  if (document.fonts && document.fonts.ready) {
+    document.fonts.ready.then(() => {
+      const btn = sectionNavButtons.find((b) => b.dataset.section === activeSectionId);
+      placeSegIndicatorInstantly(sectionNavTrack, btn);
+      window.dispatchEvent(new Event("resize"));
+    });
+  }
+
+  // =========================================================================
+  // 0. HERO CHOREOGRAPHY
   // =========================================================================
   const heroStage = document.querySelector(".hero-stage");
-  const heroGiantText = document.getElementById("heroGiantText");
-  const heroTopBar = document.getElementById("heroTopBar");
-  const replayHeroBtn = document.getElementById("replayHeroBtn");
 
   let animTimers = [];
 
@@ -68,13 +214,13 @@ document.addEventListener("DOMContentLoaded", () => {
     animTimers = [];
   }
 
+  // Skater, "A" backdrop and annotations keep their original entrance.
+  // The headline column animates on its own (CSS) and is visible right away.
   function runHeroChoreography() {
+    if (!heroStage) return;
     clearAnimTimers();
 
     heroStage.classList.remove("stage-enter", "stage-color", "stage-figures", "stage-float");
-    heroGiantText.classList.remove("text-in", "text-out");
-    heroTopBar.classList.remove("visible");
-
     void heroStage.offsetWidth;
 
     animTimers.push(
@@ -85,37 +231,74 @@ document.addEventListener("DOMContentLoaded", () => {
 
     animTimers.push(
       setTimeout(() => {
-        heroGiantText.classList.add("text-in");
-      }, 1750)
-    );
-
-    animTimers.push(
-      setTimeout(() => {
-        heroGiantText.classList.add("text-out");
         heroStage.classList.add("stage-figures");
-      }, 3400)
-    );
-
-    animTimers.push(
-      setTimeout(() => {
-        heroTopBar.classList.add("visible");
-      }, 4150)
+      }, 1500)
     );
 
     animTimers.push(
       setTimeout(() => {
         heroStage.classList.add("stage-float");
-      }, 4900)
+      }, 2600)
     );
   }
 
   runHeroChoreography();
 
-  if (replayHeroBtn) {
-    replayHeroBtn.addEventListener("click", () => {
-      window.scrollTo({ top: 0, behavior: "smooth" });
-      runHeroChoreography();
-    });
+  // Block reveal of the arena photo: cover tiles fade out in random order,
+  // then the overlay is removed from the DOM. Runs once, after the photo is loaded.
+  const HERO_BG_URL = "/static/hero_bg.png";
+  const heroReveal = document.getElementById("heroReveal");
+
+  function runHeroBlockReveal() {
+    if (!heroReveal) return;
+    // Slow image load: the CSS fail-safe has already faded the cover, so skip the reveal
+    if (reduceMotionQuery.matches || performance.now() > 3400) {
+      heroReveal.remove();
+      return;
+    }
+
+    const isSmall = window.matchMedia("(max-width: 767.98px)").matches;
+    const cols = isSmall ? 3 : 6;
+    const rows = 4; // 6 x 4 = 24 tiles on desktop, 3 x 4 = 12 on mobile
+    const frag = document.createDocumentFragment();
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const tile = document.createElement("span");
+        tile.className = "hero-reveal-tile";
+        // 1px overlap on every side so neighbouring tiles never leave a seam
+        tile.style.left = `calc(${(c * 100) / cols}% - 1px)`;
+        tile.style.top = `calc(${(r * 100) / rows}% - 1px)`;
+        tile.style.width = `calc(${100 / cols}% + 2px)`;
+        tile.style.height = `calc(${100 / rows}% + 2px)`;
+        tile.style.transitionDelay = `${(Math.random() * 1.2).toFixed(2)}s`;
+        frag.appendChild(tile);
+      }
+    }
+    heroReveal.appendChild(frag);
+    heroReveal.classList.add("has-tiles");
+    heroReveal.style.animation = "none"; // script is running: CSS fail-safe not needed
+
+    void heroReveal.offsetWidth;
+    requestAnimationFrame(() => heroReveal.classList.add("is-revealing"));
+    // Longest tile = 1.2s delay + 0.5s fade
+    setTimeout(() => heroReveal.remove(), 1800);
+  }
+
+  if (heroReveal) {
+    const heroImg = new Image();
+    let revealStarted = false;
+    const startReveal = () => {
+      if (revealStarted) return;
+      revealStarted = true;
+      runHeroBlockReveal();
+    };
+    heroImg.onload = () => {
+      if (heroImg.decode) heroImg.decode().then(startReveal, startReveal);
+      else startReveal();
+    };
+    heroImg.onerror = startReveal;
+    heroImg.src = HERO_BG_URL;
+    if (heroImg.complete && heroImg.naturalWidth) startReveal();
   }
 
   // Smooth Lazy Scroll-Reveal for Sections 01-06
@@ -138,11 +321,12 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   // =========================================================================
-  // 1. SECTION 01: 11 ELEMENTS & MOVEMENTS EXPLORER
+  // 1. SECTION 01: ELEMENT RECOGNITION (Grouped Toe Jump vs Edge Jump Cards)
   // =========================================================================
   const elementsTabList = document.getElementById("elementsTabList");
   const elementPreviewVideo = document.getElementById("elementPreviewVideo");
   const elementDiagramOverlay = document.getElementById("elementDiagramOverlay");
+  const elPreviewVideoTitle = document.getElementById("elPreviewVideoTitle");
   const elPreviewIndex = document.getElementById("elPreviewIndex");
   const elPreviewCategory = document.getElementById("elPreviewCategory");
   const elPreviewCode = document.getElementById("elPreviewCode");
@@ -157,7 +341,6 @@ document.addEventListener("DOMContentLoaded", () => {
   let activeElementIdx = 0;
   let previewVideoLoaded = false;
 
-  // Lazy-load the preview video only when #elements scrolls into view
   const elementsSection = document.getElementById("elements");
   if ("IntersectionObserver" in window && elementsSection) {
     const obs = new IntersectionObserver(
@@ -179,42 +362,42 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   function buildDiagramSvg(item) {
-    const cat = item.category;
-    if (cat === "Jump") {
+    const cat = item.category || "";
+    if (cat.includes("Jump")) {
       return `
         <svg viewBox="0 0 520 190" fill="none" xmlns="http://www.w3.org/2000/svg">
-          <line x1="24" y1="152" x2="496" y2="152" stroke="rgba(248,250,252,0.28)" stroke-width="1.5"/>
+          <line x1="24" y1="152" x2="496" y2="152" stroke="rgba(248,250,252,0.34)" stroke-width="1.5"/>
           <path d="M 42 152 C 105 152, 135 144, 175 132" stroke="#CBD5E1" stroke-width="2" stroke-dasharray="5 5"/>
-          <path d="M 175 132 C 230 34, 310 34, 365 132" stroke="#2997FF" stroke-width="3.2"/>
+          <path d="M 175 132 C 230 34, 310 34, 365 132" stroke="#38BDF8" stroke-width="3.2"/>
           <path d="M 365 132 C 400 148, 440 152, 480 152" stroke="#F8FAFC" stroke-width="2.4"/>
           <circle cx="175" cy="132" r="5.5" fill="#FF9500"/>
-          <circle cx="270" cy="56" r="5.5" fill="#2997FF"/>
+          <circle cx="270" cy="56" r="5.5" fill="#38BDF8"/>
           <circle cx="365" cy="132" r="5.5" fill="#22C55E"/>
-          <text x="122" y="176" fill="#F8FAFC" font-size="14.5" font-weight="700" font-family="Plus Jakarta Sans, Inter, sans-serif">Takeoff (${escapeHtml(item.code)})</text>
-          <text x="270" y="34" text-anchor="middle" fill="#FFFFFF" font-size="15" font-weight="700" font-family="Plus Jakarta Sans, Inter, sans-serif">${escapeHtml(item.name)} Apex</text>
-          <text x="330" y="176" fill="#F8FAFC" font-size="14.5" font-weight="700" font-family="Plus Jakarta Sans, Inter, sans-serif">Landing Outflow</text>
+          <text x="122" y="176" fill="#F8FAFC" font-size="14" font-weight="700" font-family="Plus Jakarta Sans, Inter, sans-serif">Takeoff</text>
+          <text x="270" y="34" text-anchor="middle" fill="#FFFFFF" font-size="15" font-weight="700" font-family="Plus Jakarta Sans, Inter, sans-serif">${escapeHtml(item.name)}</text>
+          <text x="344" y="176" fill="#F8FAFC" font-size="14" font-weight="700" font-family="Plus Jakarta Sans, Inter, sans-serif">Landing</text>
         </svg>
       `;
     }
     if (cat === "Spin") {
       return `
         <svg viewBox="0 0 520 190" fill="none" xmlns="http://www.w3.org/2000/svg">
-          <line x1="260" y1="26" x2="260" y2="168" stroke="rgba(248,250,252,0.3)" stroke-width="1.5" stroke-dasharray="4 4"/>
-          <ellipse cx="260" cy="98" rx="92" ry="26" stroke="#2997FF" stroke-width="2.8"/>
+          <line x1="260" y1="26" x2="260" y2="168" stroke="rgba(248,250,252,0.34)" stroke-width="1.5" stroke-dasharray="4 4"/>
+          <ellipse cx="260" cy="98" rx="92" ry="26" stroke="#38BDF8" stroke-width="2.8"/>
           <ellipse cx="260" cy="132" rx="58" ry="16" stroke="#FF9500" stroke-width="2.2" stroke-dasharray="6 4"/>
           <circle cx="260" cy="98" r="5.5" fill="#22C55E"/>
-          <text x="276" y="42" fill="#FFFFFF" font-size="15" font-weight="700" font-family="Plus Jakarta Sans, Inter, sans-serif">Spin Axis (${escapeHtml(item.code)})</text>
-          <text x="364" y="103" fill="#F8FAFC" font-size="14.5" font-weight="700" font-family="Plus Jakarta Sans, Inter, sans-serif">Centered Rotation</text>
+          <text x="276" y="42" fill="#FFFFFF" font-size="15" font-weight="700" font-family="Plus Jakarta Sans, Inter, sans-serif">${escapeHtml(item.name)}</text>
+          <text x="364" y="103" fill="#F8FAFC" font-size="14" font-weight="700" font-family="Plus Jakarta Sans, Inter, sans-serif">Centered Spin</text>
         </svg>
       `;
     }
     return `
       <svg viewBox="0 0 520 190" fill="none" xmlns="http://www.w3.org/2000/svg">
-        <rect x="34" y="40" width="452" height="118" rx="59" stroke="rgba(248,250,252,0.28)" stroke-width="1.5"/>
-        <path d="M 70 99 C 135 42, 195 156, 260 99 C 325 42, 385 156, 450 99" stroke="#2997FF" stroke-width="3" stroke-dasharray="7 5"/>
+        <rect x="34" y="40" width="452" height="118" rx="59" stroke="rgba(248,250,252,0.32)" stroke-width="1.5"/>
+        <path d="M 70 99 C 135 42, 195 156, 260 99 C 325 42, 385 156, 450 99" stroke="#38BDF8" stroke-width="3" stroke-dasharray="7 5"/>
         <circle cx="165" cy="99" r="5" fill="#FF9500"/>
         <circle cx="355" cy="99" r="5" fill="#22C55E"/>
-        <text x="260" y="26" text-anchor="middle" fill="#FFFFFF" font-size="15" font-weight="700" font-family="Plus Jakarta Sans, Inter, sans-serif">Full-Rink Step / Turn Coverage (${escapeHtml(item.code)})</text>
+        <text x="260" y="26" text-anchor="middle" fill="#FFFFFF" font-size="15" font-weight="700" font-family="Plus Jakarta Sans, Inter, sans-serif">Across-the-Rink Footwork</text>
       </svg>
     `;
   }
@@ -224,14 +407,18 @@ document.addEventListener("DOMContentLoaded", () => {
     activeElementIdx = idx;
     const item = elementsList[idx];
 
-    const buttons = elementsTabList.querySelectorAll(".element-tab-btn");
-    buttons.forEach((btn, i) => {
-      btn.setAttribute("aria-selected", i === idx ? "true" : "false");
+    const buttons = elementsTabList.querySelectorAll(".element-pill-btn");
+    buttons.forEach((btn) => {
+      const btnIdx = Number(btn.dataset.elementIdx);
+      btn.setAttribute("aria-selected", btnIdx === idx ? "true" : "false");
     });
 
+    if (elPreviewVideoTitle) {
+      elPreviewVideoTitle.textContent = `Movement Preview: ${item.name}`;
+    }
     elPreviewIndex.textContent = `${item.index} / ${String(elementsList.length).padStart(2, "0")}`;
     elPreviewCategory.textContent = item.category;
-    elPreviewCode.textContent = `ISU Code: ${item.code}`;
+    elPreviewCode.textContent = `Code: ${item.code}`;
     elPreviewName.textContent = item.name;
     elPreviewDifficulty.textContent = item.difficulty;
     elPreviewSummary.textContent = item.summary;
@@ -250,26 +437,46 @@ document.addEventListener("DOMContentLoaded", () => {
 
   async function initElementsExplorer() {
     try {
-      const res = await fetch(ELEMENTS_DATA_URL);
+      const res = await fetch(ELEMENTS_DATA_URL, { cache: "no-store" });
       if (!res.ok) throw new Error("Failed to load elements.json");
       elementsList = await res.json();
 
       elementsTabList.innerHTML = "";
-      elementsList.forEach((item, idx) => {
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.className = "element-tab-btn";
-        btn.setAttribute("role", "tab");
-        btn.setAttribute("aria-selected", idx === 0 ? "true" : "false");
-        btn.innerHTML = `
-          <span class="tab-left">
-            <span class="tab-num">${item.index}</span>
-            <span>${item.name}</span>
-          </span>
-          <span class="tab-cat">${item.category}</span>
+
+      ELEMENT_GROUPS.forEach((grp) => {
+        const groupItems = elementsList
+          .map((item, idx) => ({ item, idx }))
+          .filter(({ item }) => (item.group || item.category) === grp.key);
+
+        if (groupItems.length === 0) return;
+
+        const groupCard = document.createElement("div");
+        groupCard.className = "ui-card ui-card-glass element-group-card";
+        groupCard.innerHTML = `
+          <div class="element-group-head">
+            <h3>${escapeHtml(grp.title)}</h3>
+            <p>${escapeHtml(grp.definition)}</p>
+          </div>
+          <div class="element-group-chips"></div>
         `;
-        btn.addEventListener("click", () => selectElement(idx));
-        elementsTabList.appendChild(btn);
+
+        const chipsWrap = groupCard.querySelector(".element-group-chips");
+        groupItems.forEach(({ item, idx }) => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "element-pill-btn";
+          btn.dataset.elementIdx = String(idx);
+          btn.setAttribute("role", "tab");
+          btn.setAttribute("aria-selected", idx === 0 ? "true" : "false");
+          btn.innerHTML = `
+            <span class="pill-el-name">${escapeHtml(item.name)}</span>
+            <span class="pill-el-code">${escapeHtml(item.code)}</span>
+          `;
+          btn.addEventListener("click", () => selectElement(idx));
+          chipsWrap.appendChild(btn);
+        });
+
+        elementsTabList.appendChild(groupCard);
       });
 
       selectElement(0);
@@ -281,13 +488,14 @@ document.addEventListener("DOMContentLoaded", () => {
   initElementsExplorer();
 
   // =========================================================================
-  // 2. SECTION 02: AI CLASSIFIER STUDIO (Connected to HF Space)
+  // 2. SECTION 02: VIDEO ANALYSIS (Connected to HF Space — Backend Logic Unchanged)
   // =========================================================================
   const dropZone = document.getElementById("dropZone");
   const dropPrompt = document.getElementById("dropPrompt");
   const videoInput = document.getElementById("videoInput");
   const videoPreviewWrap = document.getElementById("videoPreviewWrap");
   const videoPreview = document.getElementById("videoPreview");
+  const uploadedVideoTitle = document.getElementById("uploadedVideoTitle");
   const clearVideoBtn = document.getElementById("clearVideoBtn");
   const loadSampleBtn = document.getElementById("loadSampleBtn");
   const classifyBtn = document.getElementById("classifyBtn");
@@ -323,13 +531,15 @@ document.addEventListener("DOMContentLoaded", () => {
     return gradioClientPromise;
   }
 
-  const JUMPS = new Set(["Toeloop", "Salchow", "Flip", "Loop", "Lutz", "Axel"]);
+  const TOE_JUMPS = new Set(["Toeloop", "Flip", "Lutz"]);
+  const EDGE_JUMPS = new Set(["Salchow", "Loop", "Axel"]);
   const SPINS = new Set(["CamelSpin", "SitSpin", "UprightSpin", "NoBasic"]);
 
   function getElementCategory(name) {
-    if (JUMPS.has(name)) return "Jump Element";
-    if (SPINS.has(name)) return "Spin Element";
-    return "Step / Choreo Sequence";
+    if (TOE_JUMPS.has(name)) return "Toe Jump";
+    if (EDGE_JUMPS.has(name)) return "Edge Jump";
+    if (SPINS.has(name)) return "Spin";
+    return "Step Sequence";
   }
 
   function showError(msg) {
@@ -348,6 +558,9 @@ document.addEventListener("DOMContentLoaded", () => {
     showError("");
     const url = URL.createObjectURL(file);
     videoPreview.src = url;
+    if (uploadedVideoTitle) {
+      uploadedVideoTitle.textContent = `Uploaded Clip: ${file.name}`;
+    }
     dropPrompt.classList.add("hidden");
     videoPreviewWrap.classList.remove("hidden");
   }
@@ -389,6 +602,9 @@ document.addEventListener("DOMContentLoaded", () => {
     videoInput.value = "";
     videoPreview.pause();
     videoPreview.removeAttribute("src");
+    if (uploadedVideoTitle) {
+      uploadedVideoTitle.textContent = "Skating Clip Preview";
+    }
     videoPreviewWrap.classList.add("hidden");
     dropPrompt.classList.remove("hidden");
     showError("");
@@ -399,9 +615,36 @@ document.addEventListener("DOMContentLoaded", () => {
     usingSampleVideo = true;
     showError("");
     videoPreview.src = SAMPLE_VIDEO_URL;
+    if (uploadedVideoTitle) {
+      uploadedVideoTitle.textContent = "Sample Clip: Sit Spin Demo";
+    }
     dropPrompt.classList.add("hidden");
     videoPreviewWrap.classList.remove("hidden");
   });
+
+  const modeSegTrack = document.getElementById("modeSegTrack");
+  const modeDesc = document.getElementById("modeDesc");
+  const MODE_DESCRIPTIONS = {
+    fast: {
+      tag: "Fast Preview:",
+      text: "Uses our lightweight motion model for instant results—great for spins and quick checks.",
+    },
+    accurate: {
+      tag: "Best for Jumps:",
+      text: "Combines both AI models together to verify subtle blade takeoffs and jump timing.",
+    },
+  };
+
+  function syncModeSegment() {
+    const checked = document.querySelector('input[name="mode"]:checked');
+    const activeCard = checked && checked.value === "accurate" ? modeAccurateCard : modeFastCard;
+    moveSegIndicator(modeSegTrack, activeCard);
+    const info = MODE_DESCRIPTIONS[checked ? checked.value : "fast"];
+    if (modeDesc && info) {
+      modeDesc.querySelector(".mode-desc-tag").textContent = info.tag;
+      modeDesc.querySelector(".mode-desc-text").textContent = info.text;
+    }
+  }
 
   modeRadios.forEach((radio) => {
     radio.addEventListener("change", () => {
@@ -412,7 +655,15 @@ document.addEventListener("DOMContentLoaded", () => {
         modeAccurateCard.classList.add("selected");
         modeFastCard.classList.remove("selected");
       }
+      syncModeSegment();
     });
+  });
+
+  placeSegIndicatorInstantly(modeSegTrack, modeFastCard);
+  window.addEventListener("resize", () => {
+    const checked = document.querySelector('input[name="mode"]:checked');
+    const activeCard = checked && checked.value === "accurate" ? modeAccurateCard : modeFastCard;
+    placeSegIndicatorInstantly(modeSegTrack, activeCard);
   });
 
   function parseGradioResult(resultData) {
@@ -463,7 +714,7 @@ document.addEventListener("DOMContentLoaded", () => {
   classifyBtn.addEventListener("click", async () => {
     showError("");
     if (!selectedFile && !usingSampleVideo) {
-      showError("Please upload a video clip first or click 'Load Sample Clip (contoh.mp4)'.");
+      showError("Please upload a skating clip first or click 'Try Sample Video'.");
       return;
     }
 
@@ -471,8 +722,8 @@ document.addEventListener("DOMContentLoaded", () => {
     const modeLabel = GRADIO_MODE_LABELS[mode] || GRADIO_MODE_LABELS.fast;
 
     classifyBtn.disabled = true;
-    classifyBtnText.textContent = "Connecting to Hugging Face Space...";
-    metaBadge.textContent = "Connecting to HF Space...";
+    classifyBtnText.textContent = "Connecting to Analysis Service...";
+    metaBadge.textContent = "Connecting...";
 
     try {
       let videoBlob = selectedFile;
@@ -486,8 +737,8 @@ document.addEventListener("DOMContentLoaded", () => {
       }
 
       const client = await getGradioClient();
-      classifyBtnText.textContent = "Analyzing 16 Frames on HF Space...";
-      metaBadge.textContent = "Running ONNX inference on HF Space...";
+      classifyBtnText.textContent = "Analyzing Video Movements...";
+      metaBadge.textContent = "Analyzing clip...";
 
       const result = await client.predict("/classify", [
         handle_file(videoBlob),
@@ -496,17 +747,17 @@ document.addEventListener("DOMContentLoaded", () => {
 
       const parsed = parseGradioResult(result.data);
       if (!parsed.predictions || parsed.predictions.length === 0) {
-        throw new Error("Received an empty prediction response from Hugging Face Space.");
+        throw new Error("Received an empty prediction response from the analysis service.");
       }
 
       renderResults(parsed);
     } catch (err) {
-      const msg = err?.message || String(err) || "An error occurred while communicating with Hugging Face Space.";
+      const msg = err?.message || String(err) || "An error occurred while analyzing the video.";
       showError(msg);
-      metaBadge.textContent = "Processing failed";
+      metaBadge.textContent = "Analysis failed";
     } finally {
       classifyBtn.disabled = false;
-      classifyBtnText.textContent = "Classify Skating Element";
+      classifyBtnText.textContent = "Analyze Skating Video";
     }
   });
 
@@ -515,19 +766,20 @@ document.addEventListener("DOMContentLoaded", () => {
     resultsContent.classList.remove("hidden");
 
     const top = data.predictions[0];
-    topClassName.textContent = top.name;
+    topClassName.textContent = formatElementDisplayName(top.name);
     topClassCategory.textContent = getElementCategory(top.name);
     topConfidence.textContent = `${top.pct.toFixed(1)}%`;
 
-    metaBadge.textContent = `Inference: ${data.elapsed_s}s • Duration: ${data.duration_s}s`;
+    metaBadge.textContent = `Completed in ${data.elapsed_s}s • Clip: ${data.duration_s}s`;
 
     top3Bars.innerHTML = "";
     data.predictions.slice(0, 3).forEach((item, idx) => {
+      const displayName = formatElementDisplayName(item.name);
       const row = document.createElement("div");
       row.className = "prob-row";
       row.innerHTML = `
         <div class="prob-row-top">
-          <span>#${idx + 1} ${item.name}</span>
+          <span>#${idx + 1} ${escapeHtml(displayName)}</span>
           <span>${item.pct.toFixed(1)}%</span>
         </div>
         <div class="prob-bar-track">
@@ -539,11 +791,12 @@ document.addEventListener("DOMContentLoaded", () => {
 
     allClassesBody.innerHTML = "";
     data.predictions.forEach((item, idx) => {
+      const displayName = formatElementDisplayName(item.name);
       const tr = document.createElement("tr");
       tr.innerHTML = `
         <td>${idx + 1}</td>
-        <td><strong>${item.name}</strong></td>
-        <td>${getElementCategory(item.name)}</td>
+        <td><strong>${escapeHtml(displayName)}</strong></td>
+        <td>${escapeHtml(getElementCategory(item.name))}</td>
         <td>${item.pct.toFixed(1)}%</td>
       `;
       allClassesBody.appendChild(tr);
@@ -556,8 +809,8 @@ document.addEventListener("DOMContentLoaded", () => {
         const div = document.createElement("div");
         div.className = "frame-item";
         div.innerHTML = `
-          <img src="${url}" alt="Sampled frame ${i + 1} of 16" loading="lazy" />
-          <span class="frame-idx">F${i + 1}</span>
+          <img src="${url}" alt="Video snapshot ${i + 1} of 16" loading="lazy" />
+          <span class="frame-idx">${i + 1}</span>
         `;
         framesGallery.appendChild(div);
       });
@@ -568,8 +821,8 @@ document.addEventListener("DOMContentLoaded", () => {
         const div = document.createElement("div");
         div.className = "frame-item";
         div.innerHTML = `
-          <img src="data:image/jpeg;base64,${b64}" alt="Sampled frame ${i + 1} of 16" loading="lazy" />
-          <span class="frame-idx">F${i + 1}</span>
+          <img src="data:image/jpeg;base64,${b64}" alt="Video snapshot ${i + 1} of 16" loading="lazy" />
+          <span class="frame-idx">${i + 1}</span>
         `;
         framesGallery.appendChild(div);
       });
@@ -577,7 +830,7 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   // =========================================================================
-  // 3. SECTION 03: SKATER GALLERY (SkaterStrip, SkaterTile, SkaterDetail)
+  // 3. SECTION 03: ATHLETE GALLERY & PROFILE (Full Name + Flag, Fixed Bio, Single Video)
   // =========================================================================
   const skaterSearchInput = document.getElementById("skaterSearchInput");
   const disciplineFilter = document.getElementById("disciplineFilter");
@@ -594,16 +847,12 @@ document.addEventListener("DOMContentLoaded", () => {
   const skaterDetailPanel = document.getElementById("skaterDetailPanel");
   const detailCountryBadge = document.getElementById("detailCountryBadge");
   const detailDisciplineBadge = document.getElementById("detailDisciplineBadge");
-  const detailGivenName = document.getElementById("detailGivenName");
-  const detailSurname = document.getElementById("detailSurname");
-  const detailNicknameWrap = document.getElementById("detailNicknameWrap");
-  const detailNicknameBadge = document.getElementById("detailNicknameBadge");
-  const detailNicknameReason = document.getElementById("detailNicknameReason");
+  const detailSkaterHeading = document.getElementById("detailSkaterHeading");
+  const detailFlagWrap = document.getElementById("detailFlagWrap");
   const detailBioText = document.getElementById("detailBioText");
   const detailAchievementsList = document.getElementById("detailAchievementsList");
   const detailSourcesWrap = document.getElementById("detailSourcesWrap");
   const detailSourcesList = document.getElementById("detailSourcesList");
-  const detailVideoTabs = document.getElementById("detailVideoTabs");
   const detailHighlightsContainer = document.getElementById("detailHighlightsContainer");
 
   const YT_ID_REGEX = /^[A-Za-z0-9_-]{11}$/;
@@ -612,41 +861,6 @@ document.addEventListener("DOMContentLoaded", () => {
   let allSkaters = [];
   let filteredSkaters = [];
   let selectedSkaterId = null;
-  let detailFadeTimer = null;
-
-  function parseSkaterNameParts(skater) {
-    const raw = (skater.name || "").trim();
-    if (raw.includes("/")) {
-      const partners = raw.split("/").map((p) => p.trim()).filter(Boolean);
-      const surnames = partners.map((p) => {
-        const tokens = p.split(/\s+/);
-        return tokens[tokens.length - 1] || p;
-      });
-      const givens = partners.map((p) => {
-        const tokens = p.split(/\s+/);
-        return tokens.length > 1 ? tokens.slice(0, -1).join(" ") : p;
-      });
-      return {
-        isPair: true,
-        tileSurnamesHtml: surnames.map(escapeHtml).join("<br>"),
-        tileSubText: `${givens.join(" / ")} • ${skater.countryCode}`,
-        headingDark: `${partners[0] || ""}`,
-        headingBlue: partners[1] ? `/ ${partners[1]}` : "",
-      };
-    }
-
-    const parts = raw.split(/\s+/).filter(Boolean);
-    const surname = parts.length > 1 ? parts[parts.length - 1] : raw;
-    const given = parts.length > 1 ? parts.slice(0, -1).join(" ") : "";
-
-    return {
-      isPair: false,
-      tileSurnamesHtml: escapeHtml(surname),
-      tileSubText: given ? `${given} • ${skater.countryCode}` : skater.countryCode,
-      headingDark: given || surname,
-      headingBlue: given ? surname : "",
-    };
-  }
 
   function escapeHtml(str) {
     return String(str ?? "")
@@ -656,62 +870,23 @@ document.addEventListener("DOMContentLoaded", () => {
       .replace(/"/g, "&quot;");
   }
 
+  // ISU/IOC 3-letter nation code -> ISO 3166-1 alpha-2 (flag-icons class "fi fi-xx")
+  const IOC_TO_ISO2 = {
+    JPN: "jp",
+    USA: "us",
+    KOR: "kr",
+    RUS: "ru",
+  };
+
   function buildCountryFlagSvg(countryCode, countryName) {
     const code = String(countryCode || "").toUpperCase();
     const label = escapeHtml(countryName || code);
-    let inner = "";
-    if (code === "JPN") {
-      inner = `
-        <rect width="20" height="14" fill="#FFFFFF" />
-        <circle cx="10" cy="7" r="4" fill="#BC002D" />
-      `;
-    } else if (code === "RUS") {
-      inner = `
-        <rect width="20" height="4.67" y="0" fill="#FFFFFF" />
-        <rect width="20" height="4.67" y="4.67" fill="#0039A6" />
-        <rect width="20" height="4.67" y="9.33" fill="#D52B1E" />
-      `;
-    } else if (code === "USA") {
-      inner = `
-        <rect width="20" height="14" fill="#FFFFFF" />
-        <rect width="20" height="2" y="0" fill="#B22234" />
-        <rect width="20" height="2" y="4" fill="#B22234" />
-        <rect width="20" height="2" y="8" fill="#B22234" />
-        <rect width="20" height="2" y="12" fill="#B22234" />
-        <rect width="9" height="8" x="0" y="0" fill="#3C3B6E" />
-        <circle cx="2.5" cy="2.2" r="0.6" fill="#FFFFFF" />
-        <circle cx="4.5" cy="2.2" r="0.6" fill="#FFFFFF" />
-        <circle cx="6.5" cy="2.2" r="0.6" fill="#FFFFFF" />
-        <circle cx="3.5" cy="4" r="0.6" fill="#FFFFFF" />
-        <circle cx="5.5" cy="4" r="0.6" fill="#FFFFFF" />
-        <circle cx="2.5" cy="5.8" r="0.6" fill="#FFFFFF" />
-        <circle cx="4.5" cy="5.8" r="0.6" fill="#FFFFFF" />
-        <circle cx="6.5" cy="5.8" r="0.6" fill="#FFFFFF" />
-      `;
-    } else if (code === "KOR") {
-      inner = `
-        <rect width="20" height="14" fill="#FFFFFF" />
-        <circle cx="10" cy="7" r="3.4" fill="#CD2E3A" />
-        <path d="M 6.6 7 A 3.4 3.4 0 0 0 13.4 7 A 1.7 1.7 0 0 1 10 7 A 1.7 1.7 0 0 0 6.6 7 Z" fill="#0047A0" />
-        <line x1="3.4" y1="3.2" x2="5.4" y2="1.8" stroke="#0F172A" stroke-width="1" />
-        <line x1="14.6" y1="1.8" x2="16.6" y2="3.2" stroke="#0F172A" stroke-width="1" />
-        <line x1="3.4" y1="10.8" x2="5.4" y2="12.2" stroke="#0F172A" stroke-width="1" />
-        <line x1="14.6" y1="12.2" x2="16.6" y2="10.8" stroke="#0F172A" stroke-width="1" />
-      `;
-    } else {
-      // AIN / Neutral Athlete Flag
-      inner = `
-        <rect width="20" height="14" fill="#0F766E" />
-        <circle cx="10" cy="7" r="3.6" fill="none" stroke="#FFFFFF" stroke-width="1.2" />
-        <circle cx="10" cy="7" r="1.2" fill="#FFFFFF" />
-      `;
+    const iso2 = IOC_TO_ISO2[code];
+    if (iso2) {
+      return `<span class="fi fi-${iso2} flag-svg" role="img" aria-label="${label} flag"></span>`;
     }
-    return `
-      <svg class="flag-svg" viewBox="0 0 20 14" width="20" height="14" role="img" aria-label="${label} flag">
-        ${inner}
-        <rect x="0.25" y="0.25" width="19.5" height="13.5" fill="none" stroke="rgba(2,8,23,0.18)" stroke-width="0.5" />
-      </svg>
-    `;
+    // AIN (Individual Neutral Athlete) or unknown code: no national flag, neutral marker
+    return `<span class="flag-svg flag-neutral" role="img" aria-label="${label} (neutral athlete, no national flag)">${escapeHtml(code)}</span>`;
   }
 
   function buildNeutralSilhouetteSvg(skaterName) {
@@ -722,7 +897,7 @@ document.addEventListener("DOMContentLoaded", () => {
         fill="none"
         xmlns="http://www.w3.org/2000/svg"
         role="img"
-        aria-label="Neutral portrait silhouette for ${escapeHtml(skaterName)}"
+        aria-label="Portrait placeholder for ${escapeHtml(skaterName)}"
       >
         <circle cx="60" cy="46" r="24" fill="currentColor" fill-opacity="0.38" />
         <path
@@ -734,26 +909,20 @@ document.addEventListener("DOMContentLoaded", () => {
     `;
   }
 
-  // COMPONENT: SkaterTile
+  // COMPONENT: SkaterTile (Full name + country flag right beside it, NO nickname)
   function createSkaterTile(skater, isSelected, onSelect) {
-    const nameParts = parseSkaterNameParts(skater);
+    const fullName = (skater.name || "").trim();
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "skater-tile";
     btn.dataset.skaterId = skater.id;
     btn.setAttribute("aria-pressed", isSelected ? "true" : "false");
-    btn.setAttribute("aria-label", `${skater.name}, ${skater.country}, ${skater.discipline}`);
+    btn.setAttribute("aria-label", `${fullName}, ${skater.country}, ${skater.discipline}`);
 
     const hasPhoto = typeof skater.photo === "string" && skater.photo.trim().length > 0;
     const mediaHtml = hasPhoto
-      ? `<img class="skater-tile-photo" src="${escapeHtml(skater.photo.trim())}" alt="Portrait of ${escapeHtml(skater.name)}" loading="lazy" decoding="async" />`
-      : buildNeutralSilhouetteSvg(skater.name);
-
-    const nicknameStr = typeof skater.nickname === "string" ? skater.nickname.trim() : "";
-    const nicknameHtml =
-      nicknameStr && !nameParts.isPair
-        ? `<span class="tile-nickname">${escapeHtml(nicknameStr)}</span>`
-        : "";
+      ? `<img class="skater-tile-photo" src="${escapeHtml(skater.photo.trim())}" alt="Portrait of ${escapeHtml(fullName)}" loading="lazy" decoding="async" />`
+      : buildNeutralSilhouetteSvg(fullName);
 
     const flagSvg = buildCountryFlagSvg(skater.countryCode, skater.country);
 
@@ -763,9 +932,11 @@ document.addEventListener("DOMContentLoaded", () => {
           ${mediaHtml}
         </div>
         <div class="skater-tile-namebar">
-          <span class="tile-surname">${nameParts.tileSurnamesHtml}</span>
-          <span class="tile-given-country">${flagSvg}<span>${escapeHtml(nameParts.tileSubText)}</span></span>
-          ${nicknameHtml}
+          <div class="tile-fullname-row">
+            <span class="tile-fullname">${escapeHtml(fullName)}</span>
+            ${flagSvg}
+          </div>
+          <span class="tile-discipline">${escapeHtml(skater.discipline)}</span>
         </div>
       </div>
       <svg class="skater-tile-border" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
@@ -779,7 +950,7 @@ document.addEventListener("DOMContentLoaded", () => {
         imgEl.addEventListener("error", () => {
           const mediaWrap = btn.querySelector(".skater-tile-media");
           if (mediaWrap) {
-            mediaWrap.innerHTML = buildNeutralSilhouetteSvg(skater.name);
+            mediaWrap.innerHTML = buildNeutralSilhouetteSvg(fullName);
           }
         });
       }
@@ -796,14 +967,14 @@ document.addEventListener("DOMContentLoaded", () => {
       if (typeof item === "string") {
         const id = item.trim();
         if (YT_ID_REGEX.test(id)) {
-          valid.push({ id, title: `Video ${idx + 1}` });
+          valid.push({ id, title: `Featured Performance ${idx + 1}` });
         }
       } else if (item && typeof item === "object") {
         const rawId = String(item.youtubeId || item.id || "").trim();
         if (YT_ID_REGEX.test(rawId)) {
           valid.push({
             id: rawId,
-            title: item.title ? String(item.title) : `Video ${idx + 1}`,
+            title: item.title ? String(item.title) : `Featured Performance ${idx + 1}`,
           });
         }
       }
@@ -811,40 +982,27 @@ document.addEventListener("DOMContentLoaded", () => {
     return valid;
   }
 
-  function renderHighlightVideoEmbed(skater, validVideos, activeVideoIdx) {
-    detailVideoTabs.innerHTML = "";
+  // Strictly ONE embedded video with a visible title
+  function renderSingleHighlightVideo(skater, validVideos) {
     detailHighlightsContainer.innerHTML = "";
 
     if (validVideos.length === 0) {
       const emptyVideo = document.createElement("div");
       emptyVideo.className = "detail-placeholder-box";
-      emptyVideo.textContent =
-        "No valid 11-character YouTube ID set yet. Add YouTube IDs to the \"highlights\" array in static/skaters.json.";
+      emptyVideo.textContent = "Performance video is not available for this athlete.";
       detailHighlightsContainer.appendChild(emptyVideo);
       return;
     }
 
-    if (validVideos.length > 1) {
-      validVideos.forEach((vid, idx) => {
-        const tabBtn = document.createElement("button");
-        tabBtn.type = "button";
-        tabBtn.className = `btn ${idx === activeVideoIdx ? "btn-primary" : "btn-secondary"} btn-sm`;
-        tabBtn.setAttribute("role", "tab");
-        tabBtn.setAttribute("aria-selected", idx === activeVideoIdx ? "true" : "false");
-        tabBtn.textContent = `Video ${idx + 1}`;
-        tabBtn.addEventListener("click", () => {
-          renderHighlightVideoEmbed(skater, validVideos, idx);
-        });
-        detailVideoTabs.appendChild(tabBtn);
-      });
-    }
-
-    const chosen = validVideos[activeVideoIdx] || validVideos[0];
+    const chosen = validVideos[0];
     const embedUrl = `https://www.youtube-nocookie.com/embed/${chosen.id}?rel=0`;
     const watchUrl = `https://www.youtube.com/watch?v=${chosen.id}`;
     const wrap = document.createElement("div");
     wrap.className = "highlight-embed-card";
     wrap.innerHTML = `
+      <div class="highlight-video-title-bar">
+        <strong class="highlight-video-title">${escapeHtml(chosen.title)}</strong>
+      </div>
       <div class="iframe-aspect">
         <iframe
           src="${embedUrl}"
@@ -856,15 +1014,15 @@ document.addEventListener("DOMContentLoaded", () => {
         ></iframe>
       </div>
       <div class="highlight-caption">
-        <strong>${escapeHtml(chosen.title)}</strong>
-        <a href="${watchUrl}" target="_blank" rel="noopener noreferrer">Watch on YouTube (${escapeHtml(chosen.id)})</a>
+        <span>${escapeHtml(skater.name)}</span>
+        <a href="${watchUrl}" target="_blank" rel="noopener noreferrer">Watch on YouTube</a>
       </div>
     `;
     detailHighlightsContainer.appendChild(wrap);
   }
 
-  // COMPONENT: SkaterDetail
-  function updateSkaterDetailPanel(skater, animate = true) {
+  // COMPONENT: SkaterDetail (Full Name + Flag inline, Fixed Static Bio, No Nickname, One Video)
+  function updateSkaterDetailPanel(skater) {
     if (!skater) {
       skaterDetailPanel.classList.add("hidden");
       detailHighlightsContainer.innerHTML = "";
@@ -873,104 +1031,58 @@ document.addEventListener("DOMContentLoaded", () => {
 
     skaterDetailPanel.classList.remove("hidden");
 
-    const applyContent = () => {
-      const nameParts = parseSkaterNameParts(skater);
-      detailCountryBadge.innerHTML = `${buildCountryFlagSvg(skater.countryCode, skater.country)}<span>${escapeHtml(skater.countryCode)} • ${escapeHtml(skater.country)}</span>`;
-      detailDisciplineBadge.textContent = skater.discipline;
-      detailGivenName.textContent = nameParts.headingDark;
-      detailSurname.textContent = nameParts.headingBlue;
+    const flagSvg = buildCountryFlagSvg(skater.countryCode, skater.country);
+    detailSkaterHeading.textContent = (skater.name || "").trim();
+    if (detailFlagWrap) {
+      detailFlagWrap.innerHTML = flagSvg;
+    }
+    detailCountryBadge.textContent = `${skater.countryCode} • ${skater.country}`;
+    detailDisciplineBadge.textContent = skater.discipline;
 
-      const nickStr = typeof skater.nickname === "string" ? skater.nickname.trim() : "";
-      const nickReasonStr = typeof skater.nicknameReason === "string" ? skater.nicknameReason.trim() : "";
-      if (nickStr) {
-        detailNicknameWrap.classList.remove("hidden");
-        detailNicknameBadge.textContent = nickStr;
-        if (nickReasonStr) {
-          detailNicknameReason.classList.remove("hidden");
-          detailNicknameReason.textContent = nickReasonStr;
-        } else {
-          detailNicknameReason.classList.add("hidden");
-          detailNicknameReason.textContent = "";
-        }
-      } else {
-        detailNicknameWrap.classList.add("hidden");
-        detailNicknameBadge.textContent = "";
-        detailNicknameReason.classList.add("hidden");
-        detailNicknameReason.textContent = "";
-      }
+    const bioStr = (skater.bio || "").trim();
+    detailBioText.className = "detail-bio-text";
+    detailBioText.textContent = bioStr || "International competitive figure skater.";
 
-      const bioStr = (skater.bio || "").trim();
-      if (bioStr) {
-        detailBioText.className = "detail-bio-text";
-        detailBioText.textContent = bioStr;
-      } else {
-        detailBioText.className = "detail-placeholder-box";
-        detailBioText.textContent =
-          "Bio placeholder — fill in the \"bio\" field for this skater in static/skaters.json.";
-      }
+    detailAchievementsList.innerHTML = "";
+    const achs = Array.isArray(skater.achievements) ? skater.achievements.filter(Boolean) : [];
+    achs.forEach((ach) => {
+      const li = document.createElement("li");
+      li.textContent = ach;
+      detailAchievementsList.appendChild(li);
+    });
 
-      detailAchievementsList.innerHTML = "";
-      const achs = Array.isArray(skater.achievements) ? skater.achievements.filter(Boolean) : [];
-      if (achs.length > 0) {
-        achs.forEach((ach) => {
-          const li = document.createElement("li");
-          li.textContent = ach;
-          detailAchievementsList.appendChild(li);
-        });
-      } else {
+    detailSourcesList.innerHTML = "";
+    const srcs = Array.isArray(skater.sources)
+      ? skater.sources.filter((u) => typeof u === "string" && /^https?:\/\//i.test(u.trim()))
+      : [];
+    if (srcs.length > 0) {
+      detailSourcesWrap.classList.remove("hidden");
+      srcs.forEach((url, idx) => {
         const li = document.createElement("li");
-        li.textContent =
-          "Achievements placeholder — add entries to the \"achievements\" array in static/skaters.json.";
-        detailAchievementsList.appendChild(li);
-      }
-
-      detailSourcesList.innerHTML = "";
-      const srcs = Array.isArray(skater.sources)
-        ? skater.sources.filter((u) => typeof u === "string" && /^https?:\/\//i.test(u.trim()))
-        : [];
-      if (srcs.length > 0) {
-        detailSourcesWrap.classList.remove("hidden");
-        srcs.forEach((url, idx) => {
-          const li = document.createElement("li");
-          let host = "Source";
-          try {
-            host = new URL(url.trim()).hostname.replace(/^www\./, "");
-          } catch (_) {}
-          const a = document.createElement("a");
-          a.href = url.trim();
-          a.target = "_blank";
-          a.rel = "noopener noreferrer";
-          a.textContent = `Source ${idx + 1} (${host})`;
-          li.appendChild(a);
-          detailSourcesList.appendChild(li);
-        });
-      } else {
-        detailSourcesWrap.classList.add("hidden");
-      }
-
-      const validVideos = extractValidYoutubeItems(skater.highlights);
-      renderHighlightVideoEmbed(skater, validVideos, 0);
-    };
-
-    if (!animate || prefersReducedMotion) {
-      applyContent();
-      skaterDetailPanel.classList.remove("is-fading");
-      return;
+        let host = "Source";
+        try {
+          host = new URL(url.trim()).hostname.replace(/^www\./, "");
+        } catch (_) {}
+        const a = document.createElement("a");
+        a.href = url.trim();
+        a.target = "_blank";
+        a.rel = "noopener noreferrer";
+        a.textContent = `Source ${idx + 1} (${host})`;
+        li.appendChild(a);
+        detailSourcesList.appendChild(li);
+      });
+    } else {
+      detailSourcesWrap.classList.add("hidden");
     }
 
-    if (detailFadeTimer) clearTimeout(detailFadeTimer);
-    skaterDetailPanel.classList.add("is-fading");
-    detailFadeTimer = setTimeout(() => {
-      applyContent();
-      skaterDetailPanel.classList.remove("is-fading");
-    }, 150);
+    const validVideos = extractValidYoutubeItems(skater.highlights);
+    renderSingleHighlightVideo(skater, validVideos);
   }
 
-  function selectSkaterById(skaterId, options = { focusTile: false, scrollIntoView: true, animateDetail: true }) {
+  function selectSkaterById(skaterId, options = { focusTile: false, scrollIntoView: true }) {
     const target = filteredSkaters.find((s) => s.id === skaterId);
     if (!target) return;
 
-    const changed = selectedSkaterId !== target.id;
     selectedSkaterId = target.id;
 
     const tiles = skaterStripTrack.querySelectorAll(".skater-tile");
@@ -994,7 +1106,7 @@ document.addEventListener("DOMContentLoaded", () => {
       }
     }
 
-    updateSkaterDetailPanel(target, changed && options.animateDetail !== false);
+    updateSkaterDetailPanel(target);
   }
 
   function stepSkaterSelection(delta, focusTile = false) {
@@ -1004,11 +1116,9 @@ document.addEventListener("DOMContentLoaded", () => {
     selectSkaterById(filteredSkaters[nextIdx].id, {
       focusTile,
       scrollIntoView: true,
-      animateDetail: true,
     });
   }
 
-  // COMPONENT: SkaterStrip
   function renderSkaterStrip() {
     const query = (skaterSearchInput.value || "").trim().toLowerCase();
     const disc = disciplineFilter.value;
@@ -1025,7 +1135,7 @@ document.addEventListener("DOMContentLoaded", () => {
       return matchName && matchDisc && matchCountry;
     });
 
-    skaterStripCount.textContent = `${filteredSkaters.length} ${filteredSkaters.length === 1 ? "Skater" : "Skaters"}`;
+    skaterStripCount.textContent = `${filteredSkaters.length} ${filteredSkaters.length === 1 ? "Athlete" : "Athletes"}`;
     skaterStripTrack.innerHTML = "";
 
     if (filteredSkaters.length === 0) {
@@ -1033,7 +1143,7 @@ document.addEventListener("DOMContentLoaded", () => {
       skaterStripEmpty.classList.remove("hidden");
       stripPrevBtn.disabled = true;
       stripNextBtn.disabled = true;
-      updateSkaterDetailPanel(null, false);
+      updateSkaterDetailPanel(null);
       return;
     }
 
@@ -1042,7 +1152,6 @@ document.addEventListener("DOMContentLoaded", () => {
     stripPrevBtn.disabled = filteredSkaters.length <= 1;
     stripNextBtn.disabled = filteredSkaters.length <= 1;
 
-    // Default to first skater if current selection is not in filtered results
     if (!filteredSkaters.some((s) => s.id === selectedSkaterId)) {
       selectedSkaterId = filteredSkaters[0].id;
     }
@@ -1053,14 +1162,13 @@ document.addEventListener("DOMContentLoaded", () => {
         selectSkaterById(id, {
           focusTile: opts.focusTile,
           scrollIntoView: true,
-          animateDetail: true,
         });
       });
       skaterStripTrack.appendChild(tileEl);
     });
 
     const activeSkater = filteredSkaters.find((s) => s.id === selectedSkaterId) || filteredSkaters[0];
-    updateSkaterDetailPanel(activeSkater, false);
+    updateSkaterDetailPanel(activeSkater);
   }
 
   stripPrevBtn.addEventListener("click", () => stepSkaterSelection(-1, false));
@@ -1099,7 +1207,7 @@ document.addEventListener("DOMContentLoaded", () => {
     } catch (err) {
       skaterStripStage.classList.add("hidden");
       skaterStripEmpty.classList.remove("hidden");
-      skaterStripEmpty.textContent = "Unable to load static/skaters.json.";
+      skaterStripEmpty.textContent = "Unable to load athlete gallery data.";
     }
   }
 
@@ -1116,7 +1224,7 @@ document.addEventListener("DOMContentLoaded", () => {
   initSkatersDirectory();
 
   // =========================================================================
-  // 4. SECTION 05: PROJECT TEAM (from static/team.json)
+  // 4. SECTION 06: PROJECT TEAM (from static/team.json)
   // =========================================================================
   const teamGrid = document.getElementById("teamGrid");
 
@@ -1130,7 +1238,7 @@ document.addEventListener("DOMContentLoaded", () => {
       teamGrid.innerHTML = "";
       members.forEach((m) => {
         const card = document.createElement("article");
-        card.className = "ui-card team-card";
+        card.className = "ui-card ui-card-glass team-card";
 
         const avatarHtml =
           m.photo && m.photo.trim()
@@ -1171,68 +1279,9 @@ document.addEventListener("DOMContentLoaded", () => {
         teamGrid.appendChild(card);
       });
     } catch (err) {
-      teamGrid.innerHTML = `<div class="ui-card" style="grid-column:1/-1;">Unable to load static/team.json.</div>`;
+      teamGrid.innerHTML = `<div class="ui-card ui-card-glass" style="grid-column:1/-1;">Unable to load static/team.json.</div>`;
     }
   }
 
-  function initMobileNav() {
-    const burgerBtn = document.getElementById("navBurgerBtn");
-    const mobileMenu = document.getElementById("mobileNavMenu");
-    if (!burgerBtn || !mobileMenu) return;
-
-    function closeMenu() {
-      burgerBtn.classList.remove("is-open");
-      burgerBtn.setAttribute("aria-expanded", "false");
-      mobileMenu.classList.remove("is-open");
-      window.setTimeout(() => {
-        if (!burgerBtn.classList.contains("is-open")) {
-          mobileMenu.hidden = true;
-        }
-      }, 180);
-    }
-
-    function openMenu() {
-      mobileMenu.hidden = false;
-      requestAnimationFrame(() => {
-        burgerBtn.classList.add("is-open");
-        burgerBtn.setAttribute("aria-expanded", "true");
-        mobileMenu.classList.add("is-open");
-      });
-    }
-
-    burgerBtn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      if (burgerBtn.classList.contains("is-open")) {
-        closeMenu();
-      } else {
-        openMenu();
-      }
-    });
-
-    mobileMenu.querySelectorAll("a").forEach((link) => {
-      link.addEventListener("click", closeMenu);
-    });
-
-    document.addEventListener("click", (e) => {
-      if (!burgerBtn.classList.contains("is-open")) return;
-      if (!mobileMenu.contains(e.target) && !burgerBtn.contains(e.target)) {
-        closeMenu();
-      }
-    });
-
-    document.addEventListener("keydown", (e) => {
-      if (e.key === "Escape" && burgerBtn.classList.contains("is-open")) {
-        closeMenu();
-      }
-    });
-
-    window.addEventListener("resize", () => {
-      if (window.innerWidth > 900 && burgerBtn.classList.contains("is-open")) {
-        closeMenu();
-      }
-    });
-  }
-
-  initMobileNav();
   initTeamSection();
 });
