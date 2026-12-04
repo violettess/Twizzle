@@ -257,7 +257,7 @@ document.addEventListener("DOMContentLoaded", () => {
       return;
     }
 
-    const isSmall = window.matchMedia("(max-width: 767.98px)").matches;
+    const isSmall = window.matchMedia("(max-width: 768px)").matches;
     const cols = isSmall ? 3 : 6;
     const rows = 4; // 6 x 4 = 24 tiles on desktop, 3 x 4 = 12 on mobile
     const frag = document.createDocumentFragment();

@@ -60,6 +60,7 @@ body {
   color: var(--ink-main);
   overflow-x: hidden;
   min-height: 100vh;
+  min-height: 100svh;
   font-family: var(--font-body);
   -webkit-font-smoothing: antialiased;
 }
@@ -363,6 +364,7 @@ body {
   position: relative;
   width: 100%;
   height: 100vh;
+  height: 100svh; /* not cut off by mobile address bars; equals 100vh on desktop */
   min-height: 680px;
   padding-top: var(--nav-height);
   background: linear-gradient(180deg, #DCEEFF 0%, #BFE0FF 45%, #EAF4FF 100%);
@@ -1461,6 +1463,7 @@ body {
   margin-top: 12px;
   max-height: 220px;
   overflow-y: auto;
+  overflow-x: auto; /* wide tables scroll inside their own box, never the page */
 }
 
 .prob-table {
@@ -2000,6 +2003,14 @@ body {
   width: 100%;
   padding-top: 56.25%;
   background: #0B1E3D;
+}
+
+/* Same 16:9 box, expressed with aspect-ratio where supported */
+@supports (aspect-ratio: 16 / 9) {
+  .iframe-aspect {
+    padding-top: 0;
+    aspect-ratio: 16 / 9;
+  }
 }
 
 .iframe-aspect iframe {
@@ -2641,5 +2652,173 @@ body {
   .skater-filters-bar .ui-select,
   .skater-filters-bar .btn {
     width: 100%;
+  }
+}
+
+/* ==========================================================================
+   RESPONSIVE LAYER (tablet <=1024, large phone <=768, small phone <=480)
+   Everything below sits inside max-width queries: desktop (>1024px) is untouched.
+   ========================================================================== */
+
+/* ---- Tablet and down ---- */
+@media (max-width: 1024px) {
+  /* Media never wider than its container (hero art is sized separately) */
+  img,
+  video,
+  iframe {
+    max-width: 100%;
+  }
+
+  img {
+    height: auto;
+  }
+
+  .hero-stage img {
+    max-width: none;
+  }
+
+  /* Touch targets: at least 44 x 44px */
+  .seg-btn,
+  .element-pill-btn,
+  .btn,
+  .btn-sm {
+    min-height: 44px;
+  }
+
+  .all-classes-details summary {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+  }
+
+  .footer-links a,
+  .detail-sources-list a,
+  .highlight-caption a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    min-width: 44px;
+  }
+
+  /* Team: 3 columns -> 2 */
+  .team-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  /* Small badges never break inside; their row wraps instead */
+  .preview-video-header {
+    flex-wrap: wrap;
+  }
+
+  .preview-stage-badges span,
+  .meta-badge {
+    white-space: nowrap;
+  }
+}
+
+/* Tablet range only: keep the two-column card layouts until 768px
+   (the older 960px rule collapsed them to one column too early) */
+@media (min-width: 768.02px) and (max-width: 1024px) {
+  .elements-explorer {
+    grid-template-columns: 0.92fr 1.08fr;
+  }
+
+  .studio-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .skater-detail-body {
+    grid-template-columns: 1fr 1.25fr;
+  }
+}
+
+/* ---- Large phone and down ---- */
+@media (max-width: 768px) {
+  /* All card grids: one column; Movement Preview follows the move list */
+  .elements-explorer,
+  .studio-grid,
+  .skater-detail-body,
+  .team-grid,
+  .tech-stack-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .element-preview-panel {
+    position: static;
+  }
+
+  /* Preview video area keeps a 16:9 shape at full width */
+  .preview-media-stage {
+    height: auto;
+    aspect-ratio: 16 / 9;
+  }
+
+  .element-diagram-overlay svg {
+    height: 100%;
+  }
+
+  /* Chips wrap to new rows instead of being cut */
+  .element-group-chips {
+    flex-wrap: wrap;
+  }
+
+  .element-pill-btn {
+    max-width: 100%;
+  }
+
+  .card-header-row {
+    flex-wrap: wrap;
+  }
+
+  /* Filters form: one column */
+  .skater-filters-bar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .skater-filters-bar .filter-field {
+    width: 100%;
+  }
+
+  .skater-filters-bar .filter-search {
+    min-width: 0;
+  }
+
+  .skater-filters-bar .ui-select {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .skater-filters-bar .btn {
+    width: 100%;
+  }
+
+  /* Footer: one column */
+  .footer-inner {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .footer-links {
+    gap: 0 20px;
+  }
+}
+
+/* ---- Small phone ---- */
+@media (max-width: 480px) {
+  /* These two cards are edge-to-edge by design; undo the generic 18px card padding */
+  .element-preview-panel,
+  .team-card {
+    padding: 0;
+  }
+
+  /* Skater annotations shrink below readable size here (~8px), so hide them */
+  .hero-figures-img {
+    display: none;
+  }
+
+  .top-prediction-banner {
+    flex-wrap: wrap;
+    gap: 12px;
   }
 }
